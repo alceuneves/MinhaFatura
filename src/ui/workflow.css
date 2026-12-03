@@ -1,0 +1,29 @@
+.invoice-toolbar { margin-bottom: 16px; }
+.invoice-toolbar + .cards { margin-top: 16px; }
+.invoice-toolbar .primary { margin-inline-start: auto; }
+.workflow-card { margin-bottom: 12px; }
+.workflow-card h3 { margin-block: 0 8px; }
+.workflow-card details { margin-top: 12px; }
+.company-name { color: #2856a2; font-weight: 600; }
+.accent { color: #2547a9; background: #edf1ff; }
+.excluded { opacity: .65; }
+.suggestion { padding: 14px; margin-block: 12px; background: #f2f5ff; border-radius: 10px; }
+.history-item { border-top: 1px solid #e0e6f0; padding-block: 12px; }
+.plain-list { padding-inline-start: 0; list-style: none; }
+.history-item pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.form-feedback { white-space: pre-line; }
+.check { display: flex; align-items: baseline; gap: 8px; }
+.check input { width: auto; }
+.company-categories { list-style: none; padding: 0; }
+textarea {
+  border: 1px solid #cad3e2;
+  border-radius: 8px;
+  padding: 10px;
+  width: 100%;
+  resize: vertical;
+  font: inherit;
+}
+dialog h1 { font-size: 1.35rem; margin-top: 0; padding-inline-end: 45px; }
+dialog h2 { font-size: 1.05rem; }
+dialog:modal { overscroll-behavior: contain; }
+dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }

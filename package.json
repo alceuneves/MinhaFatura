@@ -1,0 +1,23 @@
+{
+  "name": "minha-fatura",
+  "version": "0.1.5",
+  "private": true,
+  "description": "Gestor local de faturas",
+  "repository": "https://github.com/alceuneves/MinhaFatura.git",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "dist:win": "electron-builder --win nsis --x64 --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.12",
+    "exceljs": "4.4.0",
+    "pdf-parse": "1.1.1",
+    "sql.js": "1.13.0"
+  },
+  "devDependencies": {
+    "electron": "33.4.11",
+    "electron-builder": "26.18.0"
+  }
+}

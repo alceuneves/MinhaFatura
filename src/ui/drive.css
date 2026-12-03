@@ -1,0 +1,16 @@
+.drive-page { display: grid; gap: 18px; }
+.drive-start { max-inline-size: 760px; margin: 24px auto; padding: 0 15px; }
+.drive-start > .panel { margin: 0; }
+.drive-page h2 { font-size: 1.13rem; margin: 0 0 8px; }
+.drive-page p { overflow-wrap: anywhere; }
+.drive-list { display: grid; gap: 10px; padding: 0; list-style: none; }
+.drive-archive { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 9px 16px; }
+.drive-archive strong { overflow-wrap: anywhere; }
+.drive-archive small { display: block; color: var(--muted); margin-top: 4px; }
+.drive-success { color: var(--mint); }
+.drive-error { color: var(--danger); }
+.drive-page button[aria-disabled="true"] { opacity: .55; cursor: default; }
+.drive-progress { accent-color: var(--mint); inline-size: 100%; }
+.drive-page [hidden], .drive-progress[hidden] { display: none; }
+dialog:modal, dialog::backdrop { overscroll-behavior: contain; }
+dialog::backdrop { overflow: hidden; }

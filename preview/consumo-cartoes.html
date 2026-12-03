@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>MinhaFatura · Prévia de consumo por categoria</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+      color: #eff7fc;
+      background: #09121c;
+      --text: #eff7fc;
+      --muted: #a8bbcc;
+      --mint: #8af5d0;
+      --surface: #101d2a;
+      --field: #0c1723;
+      --line: #293b4e;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; background: radial-gradient(ellipse at 80% 0%, #15283b, transparent 65%); }
+    main { max-width: 75rem; margin-inline: auto; padding: clamp(12px, 3vw, 36px); }
+    .brandbar, .brand, .controls, .filters { display: flex; align-items: center; }
+    .brandbar { justify-content: space-between; gap: 16px; margin-block-end: 24px; }
+    .brand { gap: 9px; white-space: nowrap; font-size: 1.13rem; font-weight: 750; letter-spacing: -.025em; }
+    .brand img { height: 36px; width: 36px; }
+    .brand span { color: var(--mint); }
+    .sample { color: var(--muted); font-size: .76rem; text-align: end; }
+    .panel { padding: clamp(16px, 3vw, 32px); border: 1px solid var(--line); border-radius: 17px; background: var(--surface); }
+    h1, h2, p, figure { margin: 0; }
+    h1 { font-size: clamp(1.45rem, 1.2rem + 1vw, 2rem); letter-spacing: -.035em; }
+    .period { color: var(--muted); font-size: .91rem; margin-block-start: 7px; }
+    .controls { margin-block: 24px; flex-wrap: wrap; gap: 12px; justify-content: space-between; }
+    .filters { gap: 6px; flex-wrap: wrap; }
+    button {
+      font: inherit;
+      border: 1px solid var(--line);
+      color: var(--muted);
+      border-radius: 8px;
+      background: #142335;
+      min-height: 40px;
+      padding: 7px 13px;
+      cursor: pointer;
+      transition: background-color .16s, border-color .16s, box-shadow .16s;
+    }
+    button:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
+    button:hover { border-color: #487188; color: var(--text); }
+    .filter { min-width: 47px; font-size: .86rem; font-weight: 650; }
+    .filter[aria-pressed="true"], .compare[aria-expanded="true"] { color: var(--mint); background: #153731; border-color: #487e70; }
+    .compare { display: inline-flex; align-items: center; gap: 11px; font-size: .86rem; font-weight: 650; }
+    .compare::after { content: ""; width: 7px; height: 7px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); margin-block-end: 3px; }
+    .compare[aria-expanded="true"]::after { transform: rotate(225deg); margin-block-end: 0; }
+    .layout { container-type: inline-size; }
+    .body { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 18px; }
+    @container (min-width: 650px) { .body { grid-template-columns: minmax(250px, .85fr) minmax(0, 1.15fr); gap: 24px; } }
+    .chart-panel { overflow: hidden; padding: 22px; border: 1px solid #263b4d; border-radius: 14px;
+      background: radial-gradient(ellipse at 50% 85%, #14372f78, transparent 63%), var(--field); }
+    .scope { color: var(--mint); font-size: .91rem; font-weight: 650; }
+    .amount { margin-block-start: 3px; font-size: clamp(1.7rem, 1.25rem + 2.4vw, 2.72rem); letter-spacing: -.045em; font-weight: 750; font-variant-numeric: tabular-nums; }
+    .stage { height: 207px; display: grid; place-items: center; }
+    .pie {
+      position: relative; isolation: isolate; width: min(216px, 86%); aspect-ratio: 1; background: var(--pie); border-radius: 50%;
+      transform: rotateX(43deg); box-shadow: 0 29px 29px #050b11aa;
+    }
+    .pie::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: 50%; transform: translateY(15px);
+      background: linear-gradient(105deg, #07192892, #07192828 50%, #07192892), var(--pie); box-shadow: 0 3px 0 #091c27; }
+    .slice { position: absolute; inset: 0; border: 0; padding: 0; background: var(--fill); clip-path: var(--sector); }
+    .slice:hover, .slice:focus-visible, .slice.is-active { background: var(--fill); filter: brightness(1.22); }
+    .caption { min-height: 23px; color: var(--muted); text-align: center; font-size: .83rem; }
+    .category-list { display: grid; align-self: center; gap: 9px; margin: 0; padding: 0; list-style: none; }
+    .category { background: #142335; border: 1px solid #283d50; border-radius: 11px; transition: border-color .16s, box-shadow .16s; }
+    .category.is-active { border-color: var(--fill); box-shadow: inset 0 0 19px color-mix(in srgb, var(--fill) 11%, transparent); }
+    .category-button {
+      display: grid; width: 100%; align-items: center; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 12px;
+      padding: 13px 15px; border: 0; border-radius: inherit; text-align: start; background: transparent; color: var(--text);
+    }
+    .swatch { width: 10px; height: 10px; border-radius: 3px; background: var(--fill); }
+    .category-name { font-size: .97rem; font-weight: 680; overflow-wrap: anywhere; }
+    .category-amount { text-align: end; white-space: nowrap; font-size: 1.03rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .percent { color: var(--muted); font-size: .76rem; font-weight: 500; }
+    .category-meter { grid-column: 2 / -1; height: 3px; background: #26394a; border-radius: 10px; }
+    .category-meter::before { content: ""; display: block; height: 100%; width: var(--percent); background: var(--fill); border-radius: inherit; }
+    .shares { margin: 0 15px 12px; padding-block-start: 10px; border-block-start: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 6px; }
+    .shares[hidden] { display: none; }
+    .share { white-space: nowrap; padding: 4px 7px; border: 1px solid #30475a; border-radius: 7px; color: var(--muted); font-size: .76rem; }
+    .share.is-selected { color: var(--mint); border-color: #487e70; background: #153731; }
+    .share abbr { margin-inline-end: 4px; text-decoration: none; font-weight: 700; }
+    @media (prefers-reduced-motion: reduce) { button, .category { transition: none; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="brandbar">
+      <div class="brand"><img src="../src/ui/assets/minhafatura.png" alt=""><div>Minha<span>Fatura</span></div></div>
+      <p class="sample">Prévia · Dados fictícios</p>
+    </header>
+    <section class="panel" aria-labelledby="title">
+      <h1 id="title">Consumo por categoria</h1>
+      <p class="period">Fatura de dezembro · Gastos positivos</p>
+      <div class="controls">
+        <div class="filters" id="filters" role="group" aria-label="Filtrar consumo"></div>
+        <button class="compare" id="compare" type="button" aria-expanded="false" aria-controls="category-list">Comparar pessoas</button>
+      </div>
+      <div class="layout">
+        <div class="body">
+          <figure class="chart-panel">
+            <div role="status"><h2 class="scope" id="scope"></h2><p class="amount" id="amount"></p></div>
+            <div class="stage"><div class="pie" id="pie" role="group" aria-label="Pizza 3D de gastos"></div></div>
+            <figcaption class="caption" id="caption"></figcaption>
+          </figure>
+          <ul class="category-list" id="category-list" aria-label="Valores por categoria"></ul>
+        </div>
+      </div>
+    </section>
+  </main>
+  <script>
+    const people = [
+      { code: 'AS', name: 'Alceu Santos' }, { code: 'MC', name: 'Marina Costa' }, { code: 'TC', name: 'Tayara Carvalho' },
+    ];
+    const categories = [
+      { name: 'Mercado', color: '#36b59a', shares: [18000, 5500, 26000] },
+      { name: 'Seguro', color: '#558de6', shares: [19000, 0, 0] },
+      { name: 'Alimentação', color: '#ecaf59', shares: [4000, 0, 10400] },
+      { name: 'Lazer', color: '#bf7ddd', shares: [8200, 0, 0] },
+      { name: 'Transporte', color: '#90acc2', shares: [0, 0, 4400] },
+    ];
+    const currency = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+    const percentages = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 1 });
+    const money = cents => currency.format(cents / 100);
+    const filters = document.querySelector('#filters');
+    const compare = document.querySelector('#compare');
+    const list = document.querySelector('#category-list');
+    const pie = document.querySelector('#pie');
+    const caption = document.querySelector('#caption');
+    let selected = 2;
+    let pinned = null;
+    let comparing = false;
+
+    function sector(from, to) {
+      if (to - from >= .999999) return 'circle(50%)';
+      const steps = Math.max(1, Math.ceil((to - from) * 92));
+      const arc = Array.from({ length: steps + 1 }, (_, i) => {
+        const angle = (from + (to - from) * i / steps) * 2 * Math.PI;
+        return `${(50 + 50 * Math.sin(angle)).toFixed(2)}% ${(50 - 50 * Math.cos(angle)).toFixed(2)}%`;
+      });
+      return `polygon(50% 50%, ${arc.join(', ')})`;
+    }
+
+    function render() {
+      const amounts = categories.map((category, id) => ({ ...category, id,
+        value: selected === -1 ? category.shares.reduce((sum, value) => sum + value, 0) : category.shares[selected] }));
+      const total = amounts.reduce((sum, category) => sum + category.value, 0);
+      let running = 0;
+      const slices = amounts.filter(category => category.value > 0).sort((a, b) => b.value - a.value).map(category => {
+        const from = running / total;
+        running += category.value;
+        return { ...category, from, to: running / total, part: category.value / total };
+      });
+      const cards = comparing ? amounts : slices;
+      document.querySelector('#scope').textContent = selected === -1 ? 'Total da fatura' : `Gastos de ${people[selected].name}`;
+      document.querySelector('#amount').textContent = money(total);
+      for (const button of filters.querySelectorAll('button')) {
+        button.setAttribute('aria-pressed', String(Number(button.dataset.person) === selected));
+      }
+      pie.style.setProperty('--pie', `conic-gradient(${slices.map(slice =>
+        `${slice.color} ${slice.from * 100}% ${slice.to * 100}%`).join(', ')})`);
+      pie.innerHTML = slices.map(slice => `<button type="button" class="slice" data-category="${slice.id}"
+        aria-label="${slice.name}, ${money(slice.value)}, ${percentages.format(slice.part)}" aria-pressed="false"
+        style="--fill:${slice.color};--sector:${sector(slice.from, slice.to)}"></button>`).join('');
+      list.innerHTML = cards.map(category => {
+        const part = category.value / total;
+        return `<li class="category" style="--fill:${category.color};--percent:${part * 100}%">
+          <button type="button" class="category-button" data-category="${category.id}" aria-pressed="false">
+            <span class="swatch" aria-hidden="true"></span><span class="category-name">${category.name}</span>
+            <span class="category-amount">${money(category.value)} <span class="percent">· ${percentages.format(part)}</span></span>
+            <span class="category-meter" aria-hidden="true"></span>
+          </button>
+          <div class="shares" ${comparing ? '' : 'hidden'}>${people.map((person, i) =>
+            `<span class="share${i === selected ? ' is-selected' : ''}"><abbr title="${person.name}">${person.code}</abbr> ${category.shares[i] ? money(category.shares[i]) : '—'}</span>`).join('')}</div>
+        </li>`;
+      }).join('');
+
+      const buttons = [...document.querySelectorAll('[data-category]')];
+      const show = (id = pinned) => {
+        const category = amounts.find(item => item.id === id);
+        caption.textContent = category ? `${category.name} · ${money(category.value)} · ${percentages.format(category.value / total)}` : 'Passe o mouse ou selecione uma categoria';
+        for (const button of buttons) {
+          const buttonId = Number(button.dataset.category);
+          (button.closest('.category') ?? button).classList.toggle('is-active', buttonId === id);
+          button.setAttribute('aria-pressed', String(buttonId === pinned));
+        }
+      };
+      for (const button of buttons) {
+        const id = Number(button.dataset.category);
+        button.onpointerenter = () => show(id);
+        button.onpointerleave = () => show();
+        button.onfocus = () => show(id);
+        button.onblur = () => show();
+        button.onclick = () => { pinned = pinned === id ? null : id; show(); };
+      }
+      show();
+    }
+
+    filters.innerHTML = [...people, { code: 'Total', name: 'Total' }].map((person, index) =>
+      `<button type="button" class="filter" data-person="${index < people.length ? index : -1}"
+        aria-label="${person.code === person.name ? person.name : `${person.code} — ${person.name}`}" aria-controls="pie category-list">${person.code}</button>`).join('');
+    for (const button of filters.querySelectorAll('button')) {
+      button.onclick = () => { selected = Number(button.dataset.person); pinned = null; render(); };
+    }
+    compare.onclick = () => {
+      comparing = !comparing;
+      compare.setAttribute('aria-expanded', String(comparing));
+      render();
+    };
+    render();
+  </script>
+</body>
+</html>

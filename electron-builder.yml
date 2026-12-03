@@ -1,0 +1,30 @@
+appId: br.minhafatura.desktop
+productName: MinhaFatura
+asar: true
+electronDist: node_modules/electron/dist
+directories:
+  output: dist
+  buildResources: build
+files:
+  - src/**/*
+  - package.json
+publish:
+  provider: github
+  owner: alceuneves
+  repo: MinhaFatura
+  private: false
+win:
+  icon: build/minhafatura.ico
+  target:
+    - target: nsis
+      arch: [x64]
+nsis:
+  artifactName: MinhaFatura-Setup-${version}-x64.${ext}
+  oneClick: false
+  perMachine: false
+  allowElevation: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  installerIcon: build/minhafatura.ico
+  uninstallerIcon: build/minhafatura.ico
+  runAfterFinish: false

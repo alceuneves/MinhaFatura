@@ -1,0 +1,12 @@
+node_modules/
+*.log
+*.sqlite
+*.sqlite.tmp
+*.mfb
+client_secret*.json
+google-drive.bin
+*.pdf
+.env
+.env.*
+credentials.json
+dist/
