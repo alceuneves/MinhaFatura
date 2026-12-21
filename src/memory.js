@@ -189,4 +189,4 @@ function editRule(id, shares, userId) {
   log(replacement, null, 'criada_por_edicao', { usuario_id: userId, regra_anterior: id });
 }
 
-module.exports = { normalize, allocate, learn, suggestions, record, list, setStatus, makePermanent, editRule };
+module.exports = { normalize, allocate, proportions, learn, suggestions, record, list, setStatus, makePermanent, editRule };

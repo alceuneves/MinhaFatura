@@ -65,6 +65,13 @@ CREATE TABLE IF NOT EXISTS empresas_descricoes (
   descricao TEXT NOT NULL,
   empresa_id INTEGER NOT NULL REFERENCES empresas(id)
 );
+CREATE TABLE IF NOT EXISTS empresas_descricoes_desvinculadas (
+  chave TEXT PRIMARY KEY
+);
+CREATE TABLE IF NOT EXISTS autorizacoes_parcelas (
+  lancamento_id INTEGER PRIMARY KEY REFERENCES lancamentos(id),
+  assinatura TEXT NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS empresa_categorias (
   empresa_id INTEGER PRIMARY KEY REFERENCES empresas(id) ON DELETE CASCADE,

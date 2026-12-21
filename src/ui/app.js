@@ -100,6 +100,8 @@ async function pickPdf() {
     const reference = meta.periodo_liquido_centavos ?? meta.compras_centavos;
     const referenceLabel = meta.periodo_liquido_centavos == null ? 'Compras no PDF' : 'Líquido do período no PDF';
     const totalLabel = meta.total_centavos == null ? 'Total informado (R$)' : 'Total a pagar no PDF (R$)';
+    const cards = state.overview.cartoes.filter(card => card.ativo);
+    const mayAssignCard = cards.length && preview.lancamentos.some(entry => !entry.cartao_pdf_final);
     const knownIgnored = preview.ignorados.filter(row => row.motivo === 'Pagamento anterior').length;
     const otherIgnored = preview.ignorados.length - knownIgnored;
     const pending = [preview.pendencia, otherIgnored ? 'Revise as linhas ignoradas e confira o total com o PDF.' : null].filter(Boolean).join(' ');
@@ -114,6 +116,9 @@ async function pickPdf() {
           <div><label for="import-total">${totalLabel}</label><input id="import-total" name="total" inputmode="decimal"
             value="${meta.total_centavos == null ? '' : fmt(meta.total_centavos)}" placeholder="0,00"></div>
         </div>
+        ${mayAssignCard ? `<label for="import-card">Cartão dos lançamentos sem final no PDF</label>
+        <select id="import-card" name="cartao_sem_final" aria-describedby="import-card-help"></select>
+        <p class="muted small" id="import-card-help">Selecione se todos os lançamentos sem final pertencem ao mesmo cartão.</p>` : ''}
         ${reference == null ? '' : `<p class="muted small">${referenceLabel} ${money(reference)} · Lançamentos extraídos ${money(meta.total_extraido_centavos)}</p>`}
         <div class="preview table-wrap" tabindex="0" role="region" aria-label="Lançamentos extraídos">
           <table class="table import-table"><thead><tr>${['Pág.', 'Data', 'Estabelecimento', 'Cartão', 'Parcela', 'Valor']
@@ -126,6 +131,19 @@ async function pickPdf() {
         ${formError}<p><button type="submit" class="primary" ${preview.lancamentos.length ? '' : 'disabled'}>Salvar rascunho</button></p>
       </form>`);
     body.querySelector('h1').focus();
+    if (mayAssignCard) {
+      const bank = body.querySelector('#import-bank');
+      const select = body.querySelector('#import-card');
+      const updateCards = () => {
+        const selected = select.value;
+        select.innerHTML = '<option value="">Deixar sem cartão</option>' + cards
+          .filter(card => card.banco?.toLowerCase() === bank.value.trim().toLowerCase())
+          .map(card => `<option value="${card.id}">${e(card.nome)} · Final ${e(card.final)}</option>`).join('');
+        if ([...select.options].some(option => option.value === selected)) select.value = selected;
+      };
+      bank.oninput = updateCards;
+      updateCards();
+    }
     let id;
     workflowForm(async form => {
       const total = String(form.get('total') || '').trim();
@@ -133,6 +151,7 @@ async function pickPdf() {
         source: selection.source, hash: selection.hash, meta: {
           banco: form.get('banco'), periodo: form.get('periodo'), vencimento: form.get('vencimento'),
           total_centavos: total ? parseMoney(total) : null,
+          cartao_sem_final: Number(form.get('cartao_sem_final')) || null,
         },
       });
     }, async () => { await refresh(); await openInvoice(id); });

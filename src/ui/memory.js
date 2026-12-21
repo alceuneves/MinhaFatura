@@ -110,7 +110,9 @@ async function renderCompanies(created = '') {
   if (state.view !== 'empresas' || state.invoice) return;
   const cards = companies.map(company => `<article class="panel workflow-card"><h3>${e(company.nome)}</h3>
     <p class="muted small">${e(company.categoria || 'Sem categoria')}</p>
-    ${company.descricoes.length ? `<ul>${company.descricoes.map(alias => `<li>${e(alias.descricao)}</li>`).join('')}</ul>` : '<p class="muted">Nenhuma descrição vinculada.</p>'}
+    ${company.descricoes.length ? `<ul class="plain-list">${company.descricoes.map((alias, index) => `<li class="actions">
+      <span>${e(alias.descricao)}</span><button type="button" data-unlink-company="${company.id}" data-unlink-alias="${index}"
+        aria-label="Desvincular ${e(alias.descricao)} de ${e(company.nome)}">Desvincular</button></li>`).join('')}</ul>` : '<p class="muted">Nenhuma descrição vinculada.</p>'}
     <div class="actions"><button data-rename="${company.id}">Editar empresa</button><button data-alias="${company.id}">Vincular descrição</button></div></article>`).join('');
   shell('Empresas', `<div class="actions invoice-toolbar"><button class="primary" id="new-company">Cadastrar empresa</button></div>
     <section class="panel workflow-card" aria-labelledby="company-categories-title">
@@ -128,6 +130,12 @@ async function renderCompanies(created = '') {
   });
   app.querySelectorAll('[data-alias]').forEach(button => {
     button.onclick = () => aliasForm(companies.find(company => company.id === Number(button.dataset.alias)));
+  });
+  app.querySelectorAll('[data-unlink-company]').forEach(button => {
+    button.onclick = () => {
+      const company = companies.find(item => item.id === Number(button.dataset.unlinkCompany));
+      companyUnlinkForm(company, company.descricoes[Number(button.dataset.unlinkAlias)].descricao);
+    };
   });
 }
 
@@ -182,10 +190,34 @@ function aliasForm(company) {
   workflowForm(data => call('company-link', { empresa_id: company.id, descricao: data.get('descricao') }), renderCompanies);
 }
 
+function companyUnlinkForm(company, description, entry = null) {
+  const invoiceId = entry ? state.invoice.fatura.id : null;
+  showModal(`<h1>Desvincular empresa</h1>
+    <p>Remover o vínculo entre <strong>${e(description)}</strong> e <strong>${e(company.nome)}</strong>?</p>
+    <p>Essa descrição ficará sem empresa nas faturas já importadas e nas próximas importações, até você vinculá-la novamente.
+      A empresa continuará no cadastro.</p>
+    <form data-workflow aria-labelledby="modal-title">
+      ${formError}<div class="actions"><button type="submit" class="danger">Confirmar desvinculação</button>${cancelButton}</div>
+    </form>`);
+  workflowForm(async () => {
+    await call('company-unlink', { lancamento_id: entry?.id, descricao: description, empresa_id: company.id });
+    if (entry) state.invoice = await call('invoice-get', invoiceId);
+  }, async () => {
+    if (entry) {
+      renderInvoice();
+      app.querySelector(`[data-company="${entry.id}"]`)?.focus();
+    } else {
+      await renderCompanies();
+      app.querySelector(`[data-alias="${company.id}"]`)?.focus();
+    }
+  });
+}
+
 async function companyLinkForm(entry) {
   try {
     const [companies, categories] = await Promise.all([call('companies-list'), call('company-categories')]);
-    showModal(`<h1>Identificar empresa</h1><p>Descrição da fatura: <strong>${e(entry.descricao_pdf || entry.estabelecimento)}</strong></p>
+    const description = entry.descricao_pdf || entry.estabelecimento;
+    showModal(`<h1>${entry.empresa_id ? 'Editar empresa do lançamento' : 'Identificar empresa'}</h1><p>Descrição da fatura: <strong>${e(description)}</strong></p>
       <p class="muted">O nome cadastrado aparecerá entre parênteses ao lado da descrição quando ela for reconhecida nas próximas faturas.</p>
       <form data-workflow><label for="existing-company">Empresa cadastrada</label><select id="existing-company" name="empresa_id" autofocus>
         <option value="">Cadastrar nova empresa</option>
@@ -193,7 +225,10 @@ async function companyLinkForm(entry) {
         <div id="new-company-field"><label for="company-name">Nome da nova empresa</label><input id="company-name" name="nome" maxlength="160"></div>
         <label for="link-category">Categoria do estabelecimento</label>
         <select id="link-category" name="categoria_id">${categoryOptions(categories, entry.empresa_categoria_id)}</select>
-        ${formError}<div class="actions"><button type="submit" class="primary">Salvar para próximas faturas</button></div></form>`);
+        ${formError}<div class="actions"><button type="submit" class="primary">Salvar para próximas faturas</button>
+          ${entry.empresa_id ? '<button type="button" id="unlink-entry-company">Desvincular empresa</button>' : ''}</div></form>`);
+    const unlink = body.querySelector('#unlink-entry-company');
+    if (unlink) unlink.onclick = () => companyUnlinkForm({ id: entry.empresa_id, nome: entry.empresa_nome }, description, entry);
     const select = body.querySelector('#existing-company');
     const update = () => {
       body.querySelector('#new-company-field').hidden = Boolean(select.value);

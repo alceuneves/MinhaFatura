@@ -7,7 +7,9 @@ const invoiceStatus = value => value === 'fechada' ? 'Fechada' : 'Rascunho';
 const statuses = { fechamento: 'Fechamento', reabertura: 'Reabertura', edicao: 'Edição de lançamento',
   adicao: 'Lançamento manual', exclusao: 'Exclusão', restauracao: 'Restauração', distribuicao: 'Divisão manual',
   conferencia_pdf: 'Conferência do PDF', sugestao_aceita: 'Sugestão aceita', sugestao_rejeitada: 'Sugestão rejeitada',
-  sugestao_desativada: 'Sugestão desativada', empresa_vinculada: 'Empresa vinculada',
+  sugestao_desativada: 'Sugestão desativada', empresa_vinculada: 'Empresa vinculada', empresa_desvinculada: 'Empresa desvinculada',
+  parcelas_autorizadas: 'Repetição de divisão autorizada', parcelas_desativadas: 'Repetição de divisão desativada',
+  parcela_distribuida: 'Divisão copiada de parcela anterior',
   empresa_categoria: 'Categoria da empresa', fatura_nome: 'Nome da fatura', importacao: 'Importação' };
 const typeLabels = { compra: 'Compra', estorno: 'Estorno', credito: 'Crédito', tarifa: 'Tarifa', juros: 'Juros', outro: 'Outros' };
 
@@ -79,6 +81,9 @@ function renderInvoice() {
          <button data-split="${entry.id}" ${entry.excluido ? 'disabled' : ''}>Dividir</button>
          <button data-toggle="${entry.id}">${entry.excluido ? 'Restaurar' : 'Excluir'}</button>
          ${sugestoes[entry.id] ? `<button class="accent" data-suggest="${entry.id}">Ver sugestão</button>` : ''}`;
+    const canRepeat = entry.repeticao_parcelas_disponivel || entry.repeticao_parcelas_registrada;
+    const repeatLabel = entry.repeticao_parcelas_disponivel && !entry.repeticao_parcelas_autorizada
+      ? 'Repetir divisão' : 'Desativar repetição';
     return `<tr data-entry-row="${entry.id}" class="${entry.excluido ? 'excluded' : ''}">
       <td>${e(entry.data)}</td><td>${entryDescription(entry)}
       <div class="muted small">#${entry.id} · ${e(typeLabels[entry.tipo] || 'Sem classificação')}${entry.pagina ? ' · p. ' + entry.pagina : ''}</div></td>
@@ -87,7 +92,8 @@ function renderInvoice() {
         <span class="chart-portion small" hidden></span></td>
       <td>${money(entry.valor_centavos)}</td><td>${money(allocated)}</td>
       <td><span class="badge ${complete ? '' : 'pending'}">${entry.excluido ? 'Excluído' : complete ? 'Conferido' : 'Pendente'}</span></td>
-      <td><div class="actions">${actions}<button data-company="${entry.id}">${entry.empresa_nome ? 'Editar empresa' : 'Identificar empresa'}</button></div></td></tr>`;
+      <td><div class="actions">${actions}<button data-company="${entry.id}">${entry.empresa_nome ? 'Editar empresa' : 'Identificar empresa'}</button>
+        ${canRepeat ? `<button type="button" data-repeat="${entry.id}">${repeatLabel}</button>` : ''}</div></td></tr>`;
   }).join('');
   const issues = !closed ? issueList(problemas, 'Pendências para fechar') : '';
   const distribution = pessoas.filter(person => person.ativo || personTotals.has(person.id))
@@ -156,7 +162,7 @@ function renderInvoice() {
   };
   const actions = {
     edit: entryForm, split: entry => splitForm(entry), source: entryDetails, permanent: permanentForm, company: companyLinkForm,
-    suggest: suggestionForm,
+    suggest: suggestionForm, repeat: repeatInstallmentForm,
     toggle: async entry => {
       try { state.invoice = await call('entry-toggle', entry.id); renderInvoice(); } catch (error) { notice(error); }
     },
@@ -220,6 +226,26 @@ function workflowForm(callback, onSuccess = renderInvoice) {
 
 const formError = '<div role="alert" class="form-feedback"></div>';
 const cancelButton = '<button type="button" data-cancel autofocus>Cancelar</button>';
+
+function repeatInstallmentForm(entry) {
+  const enable = entry.repeticao_parcelas_disponivel && !entry.repeticao_parcelas_autorizada;
+  showModal(`<h1>${enable ? 'Repetir divisão nas próximas parcelas' : 'Desativar repetição de divisão'}</h1>
+    <p><strong>${e(entry.estabelecimento)}</strong> · Parcela ${e(entry.parcela)} · ${e(entry.cartao)}</p>
+    <p>${enable
+      ? 'Ao importar novas faturas do mesmo cartão, o MinhaFatura usará esta divisão quando identificar com segurança as próximas parcelas desta compra. Você poderá revisar a divisão no rascunho.'
+      : 'As próximas importações deixarão de usar esta autorização. As divisões já salvas continuarão disponíveis.'}</p>
+    <form data-workflow aria-labelledby="modal-title">
+      ${formError}<div class="actions">
+        <button type="submit" class="${enable ? 'primary' : 'danger'}">${enable ? 'Autorizar repetição' : 'Desativar repetição'}</button>
+        ${cancelButton}</div>
+    </form>`);
+  workflowForm(async () => {
+    state.invoice = await call('installments-authorize', { id: entry.id, autorizado: enable });
+  }, () => {
+    renderInvoice();
+    (app.querySelector(`[data-repeat="${entry.id}"]`) || app.querySelector('main h1'))?.focus();
+  });
+}
 
 function renameInvoiceForm() {
   const fatura = state.invoice.fatura;

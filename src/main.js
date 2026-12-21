@@ -7,6 +7,7 @@ const { extract } = require('./pdf');
 const lifecycle = require('./lifecycle');
 const memory = require('./memory');
 const companies = require('./companies');
+const installments = require('./installments');
 const { getReport } = require('./reports');
 const { selectExport } = require('./exports');
 const { maxPdf, pdfLocation, pdfPath, installPdf } = require('./documents');
@@ -23,6 +24,7 @@ function invoice(id) {
   auth();
   const fatura = lifecycle.getInvoice(id);
   const lancamentos = companies.annotate(lifecycle.entriesFor(id));
+  installments.annotate(fatura, lancamentos);
   const referencia = lifecycle.review(id);
   const { indicators, problems } = lifecycle.assess(fatura, lancamentos, referencia);
   const sugestoes = memory.suggestions(fatura, lancamentos);
@@ -109,7 +111,7 @@ async function saveExport(output) {
   return { canceled: false, filename: path.basename(selection.filePath) };
 }
 
-function saveSplit(entry, shares, action) {
+function saveSplit(entry, shares, action, source = null) {
   if (entry.excluido) throw Error('Lançamento indisponível.');
   const before = db.all('SELECT pessoa_id,valor_centavos FROM distribuicoes WHERE lancamento_id=?', [entry.id]);
   const previousPeople = new Set(before.map(part => part.pessoa_id));
@@ -129,7 +131,7 @@ function saveSplit(entry, shares, action) {
     db.run('INSERT INTO distribuicoes(lancamento_id,pessoa_id,valor_centavos) VALUES (?,?,?)',
       [entry.id, part.pessoa_id, part.valor_centavos]);
   }
-  audit(entry.fatura_id, entry.id, action, before, values);
+  audit(entry.fatura_id, entry.id, action, before, source ? { origem: source, distribuicoes: values } : values);
 }
 function register() {
   registerDrive({ handle: (name, handler) => ipcMain.handle(name, safe(handler)), profile: app.getPath('userData'),
@@ -180,6 +182,11 @@ function register() {
       return db.transaction(() => {
         const registered = db.get('SELECT id FROM bancos WHERE nome=? COLLATE NOCASE', [bank]);
         const bankId = registered?.id ?? db.run('INSERT INTO bancos(nome) VALUES (?)', [bank]);
+        const missingCard = meta.cartao_sem_final ?? null;
+        if (missingCard !== null && (!Number.isSafeInteger(missingCard) ||
+            !db.get('SELECT id FROM cartoes WHERE id=? AND banco_id=? AND ativo=1', [missingCard, bankId]))) {
+          throw Error('Selecione um cartão ativo da instituição informada.');
+        }
         const id = db.run('INSERT INTO faturas(banco_id,periodo,vencimento,total_centavos,pendencia) VALUES (?,?,?,?,?)',
           [bankId, meta.periodo || '', meta.vencimento || '', meta.total_centavos ?? null, notes]);
         savedFile = installPdf(app.getPath('userData'), bytes, pdfHash);
@@ -188,13 +195,16 @@ function register() {
         for (const entry of result.lancamentos) {
           const cards = entry.cartao_pdf_final
             ? db.all('SELECT id FROM cartoes WHERE banco_id=? AND final=? AND ativo=1', [bankId, entry.cartao_pdf_final]) : [];
-          const card = cards.length === 1 ? cards[0].id : null;
+          const card = entry.cartao_pdf_final ? (cards.length === 1 ? cards[0].id : null) : missingCard;
           const entryId = db.run(`INSERT INTO lancamentos
             (fatura_id,data,estabelecimento,parcela,valor_centavos,tipo,pagina,texto_origem,cartao_id) VALUES (?,?,?,?,?,?,?,?,?)`,
           [id, entry.data, entry.estabelecimento, entry.parcela, entry.valor_centavos, entry.tipo, entry.pagina, entry.texto_origem, card]);
           if (entry.cartao_pdf_final) db.run('INSERT INTO lancamento_dados_pdf VALUES (?,?)', [entryId, entry.cartao_pdf_final]);
         }
         audit(id, null, 'importacao', null, { quantidade: result.lancamentos.length, arquivo: filename });
+        installments.repeat(lifecycle.getInvoice(id), lifecycle.entriesFor(id), lifecycle.entriesFor, (entry, shares, origin) => {
+          saveSplit(entry, shares, 'parcela_distribuida', { fatura_id: origin.fatura_id, lancamento_id: origin.id, parcela: origin.parcela });
+        });
         return id;
       });
     } catch (error) {
@@ -275,6 +285,17 @@ function register() {
     audit(entry.fatura_id, entry.id, entry.excluido ? 'restauracao' : 'exclusao', entry, getEntry(entry.id));
   }));
   ipcMain.handle('split-save', entryMutation((entry, input) => saveSplit(entry, input.shares, 'distribuicao')));
+  ipcMain.handle('installments-authorize', safe(({ id, autorizado }) => {
+    auth();
+    if (typeof autorizado !== 'boolean') throw Error('Confirme a opção de repetir a divisão.');
+    const entry = getEntry(id);
+    db.transaction(() => {
+      const fatura = lifecycle.getInvoice(entry.fatura_id);
+      installments.authorize(fatura, lifecycle.entriesFor(entry.fatura_id), id, autorizado);
+      audit(entry.fatura_id, id, autorizado ? 'parcelas_autorizadas' : 'parcelas_desativadas', null, { parcela: entry.parcela });
+    });
+    return invoice(entry.fatura_id);
+  }));
   ipcMain.handle('invoice-review', safe(({ id, ...input }) => {
     auth();
     lifecycle.saveReview(id, input, currentUser.id);
@@ -358,6 +379,18 @@ function register() {
       if (input.categoria_id != null) saveCompanyCategory(companyId, input.categoria_id, entry);
       audit(entry?.fatura_id ?? null, entry?.id ?? null, 'empresa_vinculada', previous,
         { descricao: description, empresa_id: companyId });
+    });
+  }));
+  ipcMain.handle('company-unlink', safe(({ lancamento_id, descricao, empresa_id }) => {
+    auth();
+    const entry = lancamento_id == null ? null : getEntry(lancamento_id);
+    const description = entry ? companies.original(entry) : descricao;
+    if (typeof description !== 'string' || !Number.isSafeInteger(empresa_id) || empresa_id < 1) {
+      throw Error('Selecione a descrição e a empresa vinculada.');
+    }
+    return db.transaction(() => {
+      const previous = companies.unlink(description, empresa_id);
+      if (previous) audit(entry?.fatura_id ?? null, entry?.id ?? null, 'empresa_desvinculada', previous, null);
     });
   }));
 }

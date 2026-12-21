@@ -10,8 +10,9 @@ const db = require('../src/db');
 const { allocate } = require('../src/memory');
 const { groupConsumption } = require('../src/ui/report-data');
 
-function pdf(description) {
-  const content = `BT /F1 12 Tf 40 700 Td (03/12/2026 ${description} 100,00) Tj ET`;
+function pdf(description, { amount = '100,00', duplicate = false } = {}) {
+  const row = `(03/12/2026 ${description} ${amount}) Tj`;
+  const content = `BT /F1 12 Tf 40 700 Td ${row}${duplicate ? ` 0 -20 Td ${row}` : ''} ET`;
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Count 2 /Kids [6 0 R 3 0 R] >>',
@@ -78,6 +79,7 @@ test('fechamento, memória e empresas pelo IPC da aplicação', async t => {
   };
   await reject('memory-list', undefined, /login/);
   await reject('category-create', 'Educação', /login/);
+  await reject('company-unlink', { descricao: 'LOJA EXEMPLO', empresa_id: 1 }, /login/);
   const user = { nome: 'Operador de teste', login: 'teste', senha: 'senha somente teste' };
   await call('setup', user);
   await call('login', user);
@@ -237,6 +239,82 @@ test('fechamento, memória e empresas pelo IPC da aplicação', async t => {
   assert.equal((await call('invoice-report', first.id)).name, 'Fatura da casa');
   const reset = await call('invoice-rename', { id: first.id, nome: '' });
   assert.equal(reset.fatura.nome_exibicao, 'Dezembro - Cartão Teste');
+
+  const family = (await call('companies-list')).find(company => company.nome === 'Loja da Família');
+  const merchant = edited.lancamentos[0].empresa_id;
+  await reject('company-unlink', { lancamento_id: first.entry, empresa_id: merchant }, /vínculo mudou/);
+  await call('company-unlink', { lancamento_id: first.entry, empresa_id: family.id });
+  const unlinked = await read(first);
+  assert.equal(unlinked.fatura.status, 'fechada');
+  assert.equal(unlinked.lancamentos[0].empresa_id, null);
+  assert.equal(unlinked.lancamentos[0].descricao_pdf, 'LOJA EXEMPLO');
+  assert.equal(unlinked.indicadores.soma, closed.indicadores.soma);
+  assert.deepEqual(unlinked.lancamentos[0].distribuicoes, closed.lancamentos[0].distribuicoes);
+  assert.equal(unlinked.historico[0].acao, 'empresa_desvinculada');
+  assert.equal((await read(second)).lancamentos[0].empresa_id, null);
+  assert.deepEqual((await call('companies-list')).find(company => company.id === family.id).descricoes, []);
+
+  const inheritedId = await call('invoice-import', { ...next, meta: { banco: 'Banco Teste' } });
+  const [inherited] = (await call('invoice-get', inheritedId)).lancamentos;
+  assert.equal(inherited.empresa_id, merchant);
+  await call('company-unlink', { lancamento_id: inherited.id, empresa_id: merchant });
+  await db.open(directory);
+  assert.equal((await call('pdf-pick')).result.lancamentos[0].empresa_id, null);
+  assert.equal((await read(installment)).lancamentos[0].empresa_id, merchant);
+  assert.equal((await call('invoice-get', inheritedId)).lancamentos[0].empresa_id, null);
+  await call('company-link', { lancamento_id: inherited.id, empresa_id: family.id });
+  assert.equal((await call('pdf-pick')).result.lancamentos[0].empresa_id, family.id);
+  await call('company-unlink', { descricao: inherited.descricao_pdf, empresa_id: family.id });
+  assert.equal((await call('pdf-pick')).result.lancamentos[0].empresa_id, null);
+
+  fs.writeFileSync(file, pdf('LOJA EXEMPLO'));
+  assert.equal((await call('pdf-pick')).result.lancamentos[0].empresa_id, null);
+
+  const importInstallments = async (index, period, card = 1, options) => {
+    fs.writeFileSync(file, pdf(`Compra parcelada de teste - Parcela ${index}/03`, options));
+    return call('invoice-import', { ...await call('pdf-pick'), meta: {
+      banco: 'Banco Teste', periodo: period, total_centavos: 10000, cartao_sem_final: card,
+    } });
+  };
+  const authorizedSource = await importInstallments('01', '12/2026');
+  const [source] = (await call('invoice-get', authorizedSource)).lancamentos;
+  await reject('installments-authorize', { id: source.id, autorizado: true }, /fatura fechada/);
+  await split({ entry: source.id }, 6000);
+  await call('invoice-review', { id: authorizedSource, confirmado: true, revisao_pdf: 'Conferência da compra parcelada.',
+    periodo_liquido: 10000, a_pagar: 10000, saldo_anterior: 0, pagamentos_anteriores: 0, ajustes_externos: 0 });
+  await close({ id: authorizedSource });
+  const beforeConsent = await importInstallments('02', '01/2027');
+  assert.deepEqual((await call('invoice-get', beforeConsent)).lancamentos[0].distribuicoes, []);
+  const enabled = await call('installments-authorize', { id: source.id, autorizado: true });
+  assert.equal(enabled.lancamentos[0].repeticao_parcelas_autorizada, true);
+
+  await call('card-save', { banco: 'Banco Teste', nome: 'Outro Cartão', final: '4567', titular_id: 1 });
+  for (const id of [
+    await importInstallments('02', '01/2027', 2),
+    await importInstallments('02', '01/2027', null),
+    await importInstallments('02', '02/2027'),
+    await importInstallments('02', '01/2027', 1, { duplicate: true }),
+  ]) assert((await call('invoice-get', id)).lancamentos.every(row => !row.distribuicoes.length));
+
+  const copiedId = await importInstallments('02', '01/2027', 1, { amount: '100,01' });
+  const copied = await call('invoice-get', copiedId);
+  assert.equal(copied.fatura.status, 'rascunho');
+  assert.deepEqual(copied.lancamentos[0].distribuicoes.map(part => part.valor_centavos), [6001, 4000]);
+  assert.equal(copied.historico[0].acao, 'parcela_distribuida');
+  assert.equal(JSON.parse(copied.historico[0].depois).origem.lancamento_id, source.id);
+  assert.deepEqual((await call('invoice-get', beforeConsent)).lancamentos[0].distribuicoes, []);
+
+  await call('invoice-reopen', { id: authorizedSource, confirmado: true, justificativa: 'Conferência temporária.' });
+  const whileReopened = await importInstallments('03', '02/2027');
+  assert.deepEqual((await call('invoice-get', whileReopened)).lancamentos[0].distribuicoes, []);
+  await close({ id: authorizedSource });
+  const last = await importInstallments('03', '02/2027');
+  assert.deepEqual((await call('invoice-get', last)).lancamentos[0].distribuicoes.map(part => part.valor_centavos), [6000, 4000]);
+  await call('installments-authorize', { id: source.id, autorizado: false });
+  await db.open(directory);
+  const afterRevoke = await importInstallments('03', '02/2027');
+  assert.deepEqual((await call('invoice-get', afterRevoke)).lancamentos[0].distribuicoes, []);
+  assert.equal((await call('invoice-get', copiedId)).lancamentos[0].distribuicoes.length, 2);
 });
 
 test('redistribui um estorno de três participantes sem perder centavos', () => {

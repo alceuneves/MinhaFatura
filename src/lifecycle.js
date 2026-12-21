@@ -147,7 +147,8 @@ function assess(invoice, entries, reference) {
 }
 
 function entriesFor(id) {
-  const entries = db.all(`SELECT l.*, c.nome cartao, c.final cartao_final, lp.cartao_final cartao_pdf_final
+  const entries = db.all(`SELECT l.*, c.nome cartao, c.final cartao_final, c.ativo cartao_ativo, c.banco_id cartao_banco_id,
+    lp.cartao_final cartao_pdf_final
     FROM lancamentos l LEFT JOIN cartoes c ON c.id=l.cartao_id
     LEFT JOIN lancamento_dados_pdf lp ON lp.lancamento_id=l.id WHERE l.fatura_id=? ORDER BY l.id`, [id]);
   const shares = db.all(`SELECT d.*, p.nome FROM distribuicoes d JOIN pessoas p ON p.id=d.pessoa_id

@@ -14,7 +14,7 @@ function installmentKey(description) {
   return key(description.replace(/\s+(?:[-–—]\s*)?parcela\s+\d{1,2}\s*\/\s*\d{1,2}\s*$/iu, ''));
 }
 
-function annotate(entries) {
+function companyAliases() {
   const rows = db.all(`SELECT d.chave,d.descricao,e.id,e.nome,c.id categoria_id,c.nome categoria
     FROM empresas_descricoes d JOIN empresas e ON e.id=d.empresa_id
     LEFT JOIN empresa_categorias ec ON ec.empresa_id=e.id LEFT JOIN categorias c ON c.id=ec.categoria_id`);
@@ -25,9 +25,21 @@ function annotate(entries) {
     if (!installments.has(group)) installments.set(group, row);
     else if (installments.get(group)?.id !== row.id) installments.set(group, null);
   }
+  const unlinked = new Set(db.all('SELECT chave FROM empresas_descricoes_desvinculadas').map(row => row.chave));
+  return { aliases, installments, unlinked };
+}
+
+function matchAlias(description, { aliases, installments, unlinked }) {
+  const normalized = key(description);
+  if (unlinked.has(normalized)) return null;
+  return aliases.get(normalized) ?? installments.get(installmentKey(description));
+}
+
+function annotate(entries) {
+  const aliases = companyAliases();
   for (const entry of entries) {
     const description = original(entry);
-    const company = aliases.get(key(description)) ?? installments.get(installmentKey(description));
+    const company = matchAlias(description, aliases);
     entry.descricao_pdf = entry.texto_origem ? description : null;
     entry.empresa_id = company?.id ?? null;
     entry.empresa_nome = company?.nome ?? null;
@@ -93,7 +105,20 @@ function link(description, companyId) {
   const previous = db.get('SELECT * FROM empresas_descricoes WHERE chave=?', [normalized]);
   db.run('INSERT OR REPLACE INTO empresas_descricoes (chave,descricao,empresa_id) VALUES (?,?,?)',
     [normalized, description.trim(), companyId]);
+  db.run('DELETE FROM empresas_descricoes_desvinculadas WHERE chave=?', [normalized]);
   return previous;
 }
 
-module.exports = { original, annotate, list, categories, saveCategory, categorize, save, findOrCreate, link };
+function unlink(description, companyId) {
+  const normalized = key(description);
+  if (!normalized) throw Error('Informe a descrição da fatura.');
+  const previous = matchAlias(description, companyAliases());
+  if (!previous) return null;
+  if (previous.id !== companyId) throw Error('O vínculo mudou. Abra os dados da empresa novamente para conferir.');
+  db.run('DELETE FROM empresas_descricoes WHERE chave=?', [normalized]);
+  // A mesma descrição pode ser reconhecida por outra parcela mesmo sem um vínculo próprio.
+  db.run('INSERT INTO empresas_descricoes_desvinculadas (chave) VALUES (?)', [normalized]);
+  return { descricao: description.trim(), empresa_id: previous.id, empresa_nome: previous.nome };
+}
+
+module.exports = { original, annotate, list, categories, saveCategory, categorize, save, findOrCreate, link, unlink };
