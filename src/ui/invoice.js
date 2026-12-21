@@ -58,7 +58,7 @@ async function openInvoiceIssue(problem) {
 }
 
 function renderInvoice() {
-  const { fatura, lancamentos, indicadores, pessoas, referencia, problemas, sugestoes, arquivo } = state.invoice;
+  const { fatura, lancamentos, indicadores, pessoas, referencia, problemas, sugestoes, arquivo, dados_pdf: imported } = state.invoice;
   const closed = fatura.status === 'fechada';
   const personTotals = new Map();
   for (const entry of lancamentos.filter(item => !item.excluido)) {
@@ -109,14 +109,14 @@ function renderInvoice() {
       ${invoiceCard('Distribuído', money(indicadores.distribuido))}
       <div class="card"><div class="label-with-help"><span>Diferença do período</span>${helpBubble('difference', 'Sobre a diferença do período',
         'Este indicador compara os lançamentos ativos com o total líquido registrado na conferência do PDF.')}</div><strong>${money(indicadores.diferenca)}</strong></div>
-      ${invoiceCard('Total a pagar no PDF', money(referencia?.a_pagar))}
+      ${invoiceCard('Total a pagar no PDF', money(referencia ? referencia.a_pagar : imported?.total_centavos))}
     </div>
     <details class="panel invoice-extra"><summary>Conferência detalhada</summary><div class="cards">
-      ${invoiceCard('Líquido do período no PDF', money(referencia?.periodo_liquido))}
+      ${invoiceCard('Líquido do período no PDF', money(referencia ? referencia.periodo_liquido : imported?.periodo_liquido_centavos))}
       ${invoiceCard('Ainda a distribuir (líquido)', money(indicadores.soma - indicadores.distribuido))}
       ${invoiceCard('Compras no PDF', money(referencia?.compras))}
       ${invoiceCard('Créditos e estornos', money(indicadores.tipos.credito + indicadores.tipos.estorno))}
-      ${invoiceCard('Pagamentos anteriores no PDF', money(referencia?.pagamentos_anteriores))}
+      ${invoiceCard('Pagamentos anteriores no PDF', money(referencia ? referencia.pagamentos_anteriores : imported?.pagamentos_anteriores_centavos))}
       ${invoiceCard('Diferença do total a pagar', money(indicadores.diferenca_a_pagar))}
       ${invoiceCard('Lançamentos pendentes', indicadores.pendentes)}
       ${invoiceCard('Lançamentos com sugestões', Object.keys(sugestoes).length)}
@@ -243,7 +243,7 @@ async function openSource(id) {
 function reviewForm(focusField) {
   const { fatura, referencia, arquivo, dados_pdf: imported } = state.invoice;
   const referenceFields = referencia || {
-    periodo_liquido: imported?.compras_centavos,
+    periodo_liquido: imported?.periodo_liquido_centavos ?? imported?.compras_centavos,
     compras: imported?.compras_centavos,
     a_pagar: imported?.total_centavos,
     saldo_anterior: imported?.saldo_anterior_centavos,
@@ -260,7 +260,7 @@ function reviewForm(focusField) {
     ${arquivo ? '<button type="button" id="review-pdf">Abrir PDF original</button>' : ''}
     <form data-workflow>
       <div class="grid">
-        ${input('periodo_liquido', 'Total líquido do período (R$)', true)}
+        ${input('periodo_liquido', 'Total líquido do período (R$, obrigatório)', true)}
         ${input('compras', 'Compras do período (R$, opcional)')}
         ${input('a_pagar', 'Total a pagar (R$, opcional)')}
         ${input('saldo_anterior', 'Saldo anterior (R$)')}

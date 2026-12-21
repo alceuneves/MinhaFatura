@@ -1,6 +1,6 @@
 {
   "name": "minha-fatura",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "private": true,
   "description": "Gestor local de faturas",
   "repository": "https://github.com/alceuneves/MinhaFatura.git",

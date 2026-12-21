@@ -1,5 +1,6 @@
 const pdf = require('pdf-parse');
 const { parseNubank, cents } = require('./nubank');
+const { parseItau } = require('./itau');
 async function extract(buffer) {
   const pages = new Map();
   const document = await pdf(Uint8Array.from(buffer), { pagerender: async page => {
@@ -21,8 +22,8 @@ async function extract(buffer) {
   }});
   const entries = [], skipped = [];
   const pattern = /^(\d{2}[\/.-]\d{2}(?:[\/.-]\d{2,4})?)\s+(.+?)\s+(-?\s*(?:R\$\s*)?[\d.]+,\d{2})\s*$/;
-  const nubank = parseNubank(pages);
-  if (!nubank) pages.forEach((page, index) => page.text.split('\n').forEach(line => {
+  const parsed = parseNubank(pages) ?? parseItau(pages);
+  if (!parsed) pages.forEach((page, index) => page.text.split('\n').forEach(line => {
     const match = line.trim().match(pattern);
     if (!match) return;
     const description = match[2].trim();
@@ -34,11 +35,11 @@ async function extract(buffer) {
   }));
   const unreadable = Array.from({ length: document.numpages }, (_, index) => index + 1)
     .filter(number => !pages.get(number)?.text.trim());
-  const pending = nubank?.pendencias || [];
-  const lancamentos = nubank?.lancamentos || entries;
+  const pending = parsed?.pendencias || [];
+  const lancamentos = parsed?.lancamentos || entries;
   if (unreadable.length) pending.push('Páginas sem texto extraído: ' + unreadable.join(', ') + '. Confira o PDF. Páginas digitalizadas podem exigir OCR.');
   if (!lancamentos.length) pending.push('Nenhum lançamento reconhecido. Confira se o formato é suportado.');
-  return { paginas: document.numpages, lancamentos, ignorados: nubank?.ignorados || skipped,
-    metadados: nubank?.metadados || null, pendencia: pending.join(' ') || null };
+  return { paginas: document.numpages, lancamentos, ignorados: parsed?.ignorados || skipped,
+    metadados: parsed?.metadados || null, pendencia: pending.join(' ') || null };
 }
 module.exports = { extract };

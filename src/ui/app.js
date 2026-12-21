@@ -97,6 +97,9 @@ async function pickPdf() {
     if (!selection) return;
     const { result: preview, name } = selection;
     const meta = preview.metadados || {};
+    const reference = meta.periodo_liquido_centavos ?? meta.compras_centavos;
+    const referenceLabel = meta.periodo_liquido_centavos == null ? 'Compras no PDF' : 'Líquido do período no PDF';
+    const totalLabel = meta.total_centavos == null ? 'Total informado (R$)' : 'Total a pagar no PDF (R$)';
     const knownIgnored = preview.ignorados.filter(row => row.motivo === 'Pagamento anterior').length;
     const otherIgnored = preview.ignorados.length - knownIgnored;
     const pending = [preview.pendencia, otherIgnored ? 'Revise as linhas ignoradas e confira o total com o PDF.' : null].filter(Boolean).join(' ');
@@ -108,10 +111,10 @@ async function pickPdf() {
           <div><label for="import-bank">Instituição financeira</label><input id="import-bank" name="banco" value="${e(meta.banco)}" required></div>
           <div><label for="import-period">Período da fatura</label><input id="import-period" name="periodo" value="${e(meta.periodo)}" placeholder="MM/AAAA"></div>
           <div><label for="import-due">Vencimento</label><input id="import-due" name="vencimento" value="${e(meta.vencimento)}" placeholder="DD/MM/AAAA"></div>
-          <div><label for="import-total">Total informado (R$)</label><input id="import-total" name="total" inputmode="decimal"
+          <div><label for="import-total">${totalLabel}</label><input id="import-total" name="total" inputmode="decimal"
             value="${meta.total_centavos == null ? '' : fmt(meta.total_centavos)}" placeholder="0,00"></div>
         </div>
-        ${meta.compras_centavos == null ? '' : `<p class="muted small">Compras no PDF ${money(meta.compras_centavos)} · Lançamentos extraídos ${money(meta.total_extraido_centavos)}</p>`}
+        ${reference == null ? '' : `<p class="muted small">${referenceLabel} ${money(reference)} · Lançamentos extraídos ${money(meta.total_extraido_centavos)}</p>`}
         <div class="preview table-wrap" tabindex="0" role="region" aria-label="Lançamentos extraídos">
           <table class="table import-table"><thead><tr>${['Pág.', 'Data', 'Estabelecimento', 'Cartão', 'Parcela', 'Valor']
             .map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>

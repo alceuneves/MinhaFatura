@@ -126,4 +126,4 @@ function parseNubank(pages) {
   };
 }
 
-module.exports = { parseNubank, cents };
+module.exports = { parseNubank, cents, typeOf };
